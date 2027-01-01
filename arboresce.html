@@ -1059,6 +1059,9 @@ input[type=range] {
         Save
        </button>
       </div>
+      <button id="saveProjectAs" style="width:100%;margin-top:5px" title="Choose the folder and file name. Works in Chrome, Edge and other Chromium browsers.">
+       Save as… (choose location)
+      </button>
       <button id="openProject" style="width:100%;margin-top:5px">
        Open project JSON…
       </button>
@@ -1380,6 +1383,9 @@ input[type=range] {
      <button id="exportCancel" type="button">
       Cancel
      </button>
+     <button id="exportGoAs" title="Choose the folder and file name. Works in Chrome, Edge and other Chromium browsers." type="button">
+      Export to…
+     </button>
      <button class="primary" id="exportGo" type="button">
       Export HTML
      </button>
@@ -1425,7 +1431,7 @@ const current=()=>story.passages.find(p=>p.id===currentId)||story.passages[0],pa
 function toast(s) {
   $('toast').textContent=s;
   $('toast').classList.add('show');
-  setTimeout(()=>$('toast').classList.remove('show'),1800)
+  setTimeout(()=>$('toast').classList.remove('show'),2800)
 }
 function download(content,name,type) {
   let a=document.createElement('a');
@@ -1436,6 +1442,38 @@ function download(content,name,type) {
   a.download=name;
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+// Lets the user pick a folder and file name (Chromium browsers). Returns false only if the user cancelled.
+async function saveAs(content,name,type,desc,ext) {
+  if(!window.showSaveFilePicker) {
+    toast('This browser cannot choose a save location, so the file went to your downloads folder.');
+    download(content,name,type);
+    return true
+  }
+  try {
+    const h=await window.showSaveFilePicker( {
+      suggestedName:name,types:[ {
+        description:desc,accept: {
+          [type.split(';')[0]]:[ext]
+        }
+      }
+      ]
+    }
+    );
+    const w=await h.createWritable();
+    await w.write(new Blob([content], {
+      type
+    }
+    ));
+    await w.close();
+    toast('Saved as '+h.name);
+    return true
+  } catch(e) {
+    if(e&&e.name==='AbortError')return false;
+    toast('Could not save there, so the file went to your downloads folder.');
+    download(content,name,type);
+    return true
+  }
 }
 function choiceDefaults(theme) {
   if(theme==='custom')return {
@@ -2350,7 +2388,7 @@ function jumpChoice(delta) {
 }
 $('prevChoiceBtn').onclick=()=>jumpChoice(-1);
 $('nextChoiceBtn').onclick=()=>jumpChoice(1);
-$('downloadProject').onclick=()=> {
+function projectFile() {
   let name=$('saveName').value.trim()||story.title||'branchwriter-project';
   name=name.replace(/\.json$/i,'').replace(/[^a-z0-9-_ ]/gi,'_').trim()||'branchwriter-project';
   let payload= {
@@ -2360,7 +2398,18 @@ $('downloadProject').onclick=()=> {
     ,individualStyles,collapsedBlocks,notesText,exportOpts
   }
   ;
-  download(JSON.stringify(payload,null,2),name+'.json','application/json')
+  return {
+    text:JSON.stringify(payload,null,2),name:name+'.json'
+  }
+}
+$('downloadProject').onclick=()=> {
+  const f=projectFile();
+  download(f.text,f.name,'application/json')
+}
+;
+$('saveProjectAs').onclick=()=> {
+  const f=projectFile();
+  saveAs(f.text,f.name,'application/json','Arboresce project','.json')
 }
 ;
 $('openProject').onclick=()=>$('loadProject').click();
@@ -2580,11 +2629,33 @@ function storyRuntime(DATA,CFG) {
     root.querySelectorAll('[data-b]').forEach(n=>n.classList.toggle('bookmarked',state.bookmarks.some(b=>b.b===n.dataset.b)))
   }
   let nav=null,panel=null,listEl=null,toastEl=null,toastTimer=null;
-  function say(msg) {
+  let toastSticky=false,markMode=false,markBtn=null,hoverEl=null;
+  function say(msg,sticky) {
     if(!toastEl)return;
     toastEl.textContent=msg;toastEl.hidden=false;
     clearTimeout(toastTimer);
-    toastTimer=setTimeout(()=>toastEl.hidden=true,3200)
+    toastSticky=!!sticky;
+    if(!sticky)toastTimer=setTimeout(()=>toastEl.hidden=true,3200)
+  }
+  // Bookmark mode: the reader switches it on, then clicks the paragraph to mark. It switches itself off afterwards.
+  function setMarkMode(on) {
+    markMode=on;
+    document.body.classList.toggle('bm-mode',on);
+    if(markBtn) {
+      markBtn.setAttribute('aria-pressed',String(on));
+      markBtn.textContent=on?'Bookmark mode on: click a paragraph (tap to cancel)':'＋ Bookmark a paragraph'
+    }
+    const t=nav&&nav.querySelector('.bm-toggle');
+    if(t)t.classList.toggle('active',on);
+    if(hoverEl) {
+      hoverEl.classList.remove('bm-hover');hoverEl=null
+    }
+    if(on) {
+      closeMenu();
+      say('Bookmark mode: click the paragraph you want to mark. Press Esc to cancel.',true)
+    } else if(toastSticky&&toastEl) {
+      toastEl.hidden=true;toastSticky=false
+    }
   }
   function closeMenu() {
     if(!panel)return;
@@ -2609,9 +2680,9 @@ function storyRuntime(DATA,CFG) {
     } else say('That spot is no longer in the story.');
     closeMenu()
   }
-  function addBookmark() {
-    const n=topBlock();
+  function addBookmark(n) {
     if(!n)return;
+    setMarkMode(false);
     const snip=(n.textContent||'').trim().replace(/\s+/g,' ');
     const name=(n.dataset.pt||'Story')+(snip?' — '+snip.slice(0,40)+(snip.length>40?'…':''):' (image)');
     state.bookmarks.push( {
@@ -2621,6 +2692,8 @@ function storyRuntime(DATA,CFG) {
     }
     );
     dirty=true;renderList();markBookmarks();
+    n.classList.add('flash');
+    setTimeout(()=>n.classList.remove('flash'),1700);
     say('Bookmark added. Use “Save my copy” to keep it.')
   }
   function renderList() {
@@ -2651,7 +2724,8 @@ function storyRuntime(DATA,CFG) {
     }
     )
   }
-  function saveCopy() {
+  // pick=true asks the reader where to save (Chromium browsers); otherwise the browser's normal download is used.
+  async function saveCopy(pick) {
     const top=topBlock();
     const snap= {
       bookmarks:state.bookmarks,resume: {
@@ -2672,17 +2746,41 @@ function storyRuntime(DATA,CFG) {
     if(n)n.hidden=true;
     const d=clone.querySelector('#bmdata');
     if(d)d.textContent=JSON.stringify(snap).replace(/</g,'\\u003c');
-    const blob=new Blob(['<!doctype html>\n'+clone.outerHTML], {
+    const html='<!doctype html>\n'+clone.outerHTML,name=(DATA.title||'story').replace(/[^a-z0-9-_]+/gi,'_')+'_bookmarked.html';
+    if(pick&&window.showSaveFilePicker) {
+      try {
+        const h=await window.showSaveFilePicker( {
+          suggestedName:name,types:[ {
+            description:'Web page',accept: {
+              'text/html':['.html']
+            }
+          }
+          ]
+        }
+        );
+        const w=await h.createWritable();
+        await w.write(new Blob([html], {
+          type:'text/html'
+        }
+        ));
+        await w.close();
+        dirty=false;
+        say('Saved as '+h.name+'.');
+        return
+      } catch(e) {
+        if(e&&e.name==='AbortError')return
+      }
+    }
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([html], {
       type:'text/html'
     }
-    );
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob);
-    a.download=(DATA.title||'story').replace(/[^a-z0-9-_]+/gi,'_')+'_bookmarked.html';
+    ));
+    a.download=name;
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),2000);
     dirty=false;
-    say('Your copy was downloaded.')
+    say(pick?'This browser cannot choose a location, so the copy went to your downloads folder.':'Your copy was downloaded.')
   }
   function buildMenu() {
     nav=document.getElementById('bm');
@@ -2703,16 +2801,19 @@ function storyRuntime(DATA,CFG) {
       toggle.setAttribute('aria-expanded',String(!panel.hidden))
     }
     ;
-    const add=el('button','bm-btn','＋ Bookmark this spot'),save=el('button','bm-btn','Save my copy (.html)'),top=el('button','bm-btn','Back to the beginning');
-    add.type=save.type=top.type='button';
-    add.onclick=addBookmark;
-    save.onclick=saveCopy;
+    const add=el('button','bm-btn','＋ Bookmark a paragraph'),save=el('button','bm-btn','Save my copy (.html)'),saveTo=el('button','bm-btn','Save my copy to…'),top=el('button','bm-btn','Back to the beginning');
+    add.type=save.type=saveTo.type=top.type='button';
+    markBtn=add;
+    add.setAttribute('aria-pressed','false');
+    add.onclick=()=>setMarkMode(!markMode);
+    save.onclick=()=>saveCopy(false);
+    saveTo.onclick=()=>saveCopy(true);
     top.onclick=()=> {
       window.scrollTo(0,0);closeMenu()
     }
     ;
     listEl=el('ul','bm-list');
-    panel.append(el('div','bm-head','Bookmarks'),add,listEl,save,el('div','bm-help','Saving downloads a new copy of this story that remembers your bookmarks and where you are.'),top);
+    panel.append(el('div','bm-head','Bookmarks'),add,listEl,save,saveTo,el('div','bm-help','To bookmark, press “Bookmark a paragraph”, then click the paragraph you want to mark. Saving makes a new copy of this story that remembers your bookmarks and where you are.'),top);
     toastEl=el('div','bm-toast');
     toastEl.hidden=true;
     toastEl.setAttribute('role','status');
@@ -2723,9 +2824,27 @@ function storyRuntime(DATA,CFG) {
     }
     );
     document.addEventListener('keydown',e=> {
-      if(e.key==='Escape'&&!panel.hidden) {
+      if(e.key!=='Escape')return;
+      if(markMode)setMarkMode(false);
+      else if(!panel.hidden) {
         closeMenu();toggle.focus()
       }
+    }
+    );
+    root.addEventListener('click',e=> {
+      if(!markMode)return;
+      e.preventDefault();e.stopPropagation();
+      const n=e.target.closest?e.target.closest('[data-b]'):null;
+      if(n&&root.contains(n))addBookmark(n)
+    }
+    ,true);
+    root.addEventListener('mouseover',e=> {
+      if(!markMode)return;
+      const n=e.target.closest?e.target.closest('[data-b]'):null;
+      if(n===hoverEl)return;
+      if(hoverEl)hoverEl.classList.remove('bm-hover');
+      hoverEl=n;
+      if(n)n.classList.add('bm-hover')
     }
     );
     window.addEventListener('beforeunload',e=> {
@@ -2789,7 +2908,8 @@ function buildExportHtml(o) {
   `.bm-btn{width:100%;padding:7px 10px;border:1px solid ${pal.line};border-radius:7px;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}.bm-btn:hover{border-color:${pal.muted}}.bm-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.bm-item{display:flex;align-items:stretch;gap:2px}`+
   `.bm-go{flex:1;min-width:0;padding:6px 8px;border:1px solid ${pal.line};border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bm-mini{width:28px;border:0;background:transparent;color:${pal.muted};cursor:pointer;font-size:15px}.bm-mini:hover{color:${pal.ink}}.bm-empty,.bm-help{font-size:12px;color:${pal.muted}}`+
   `.bm-toast{margin-top:6px;padding:6px 10px;border-radius:7px;background:${pal.ink};color:${pal.bg};font-size:13px;width:max-content;max-width:260px}.bm-toast[hidden]{display:none}[data-b]{scroll-margin-top:60px}.bookmarked{position:relative}.bookmarked::before{content:"";position:absolute;left:-15px;top:.15em;width:8px;height:16px;background:#c0392b;clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%)}`+
-  `.flash{animation:bmflash 1.6s ease-out}@keyframes bmflash{from{background:rgba(255,200,0,.35)}to{background:transparent}}@media print{#bm{display:none}}`:'';
+  `.flash{animation:bmflash 1.6s ease-out}@keyframes bmflash{from{background:rgba(255,200,0,.35)}to{background:transparent}}`+
+  `body.bm-mode #story,body.bm-mode #story [data-b]{cursor:copy}.bm-hover{outline:2px dashed #c0392b;outline-offset:3px}.bm-toggle.active{background:#c0392b;border-color:#c0392b;color:#fff}.bm-btn[aria-pressed=true]{border-color:#c0392b;color:#c0392b}@media print{#bm{display:none}}`:'';
   const cfg= {
     font,size,scale,globalChoice:st.globalChoice,choiceFont:st.choiceFont,choiceSize:(Number(st.choiceSize)||18)*scale,altSize:(Number(st.altSize)||15)*scale,individual:individualStyles,bookmarks:!!o.bookmarks,note:String(o.noteText||'').trim()
   }
@@ -2864,13 +2984,19 @@ $('exportReset').onclick=()=> {
   refreshExportPreview()
 }
 ;
-$('exportGo').onclick=()=> {
+async function doExport(pick) {
   readExportFields();
-  download(buildExportHtml(exportOpts),(story.title||'story').replace(/[^a-z0-9-_]+/gi,'_')+'.html','text/html');
-  closeExportDialog();
-  toast('Standalone HTML exported')
+  const html=buildExportHtml(exportOpts),name=(story.title||'story').replace(/[^a-z0-9-_]+/gi,'_')+'.html';
+  if(pick) {
+    if(await saveAs(html,name,'text/html','Web page','.html'))closeExportDialog()
+  } else {
+    download(html,name,'text/html');
+    closeExportDialog();
+    toast('Standalone HTML exported')
+  }
 }
-;
+$('exportGo').onclick=()=>doExport(false);
+$('exportGoAs').onclick=()=>doExport(true);
 $('exportBtn').onclick=openExportDialog;
 function exportRawText() {
   // Export every passage, including all branches, as a readable plain-text plan.
