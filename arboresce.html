@@ -611,6 +611,33 @@ details>.detail-body {
 .reader-text>div:first-child,.reader-text>p:first-child,.editor>div:first-child,.editor>p:first-child {
   margin-top:0
 }
+.story-img {
+  box-sizing:border-box;
+  text-indent:0
+}
+.story-img img {
+  display:block;
+  width:100%;
+  height:auto
+}
+.story-img figcaption {
+  margin-top:.5em;
+  font-size:.85em;
+  line-height:1.4;
+  text-align:center;
+  color:var(--muted)
+}
+.img-stage {
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:8px;
+  margin-bottom:10px
+}
+input[type=range] {
+  width:100%;
+  min-width:0
+}
 .unit-row {
   display:grid;
   grid-template-columns:1fr 66px;
@@ -754,7 +781,7 @@ details>.detail-body {
    <div class="brand">
     Arboresce
     <span>
-      
+
     </span>
    </div>
    <span class="small">
@@ -1063,6 +1090,9 @@ details>.detail-body {
       <button id="addChoiceBtn">
        ＋ Inline choice
       </button>
+      <button id="addImageBtn">
+       ＋ Image
+      </button>
       <button id="addLinkBtn">
        ＋ Passage link
       </button>
@@ -1273,6 +1303,39 @@ details>.detail-body {
        Leave size, spacing, and indent empty to use the editor's typography settings.
       </div>
       <div class="group-title">
+       Note above the story
+      </div>
+      <div class="field">
+       <label>
+        Note text
+       </label>
+       <textarea data-exp="noteText" placeholder="For example: content warnings, a dedication, or reading tips. Leave empty for no note." rows="4"></textarea>
+      </div>
+      <div class="settings-grid">
+       <div class="field">
+        <label>
+         Box colour
+        </label>
+        <input data-exp="noteFill" type="color"/>
+       </div>
+       <div class="field">
+        <label>
+         Border colour
+        </label>
+        <input data-exp="noteBorder" type="color"/>
+       </div>
+      </div>
+      <div class="small hint">
+       The note has a dashed border and sits above the story text. Readers can close it with ×.
+      </div>
+      <div class="group-title">
+       Reader tools
+      </div>
+      <label class="check">
+       <input data-exp="bookmarks" type="checkbox"/>
+       Bookmarks menu (top left). Readers can save a copy with their bookmarks.
+      </label>
+      <div class="group-title">
        Title
       </div>
       <label class="check">
@@ -1323,13 +1386,15 @@ details>.detail-body {
     </div>
    </div>
   </div>
+  <input accept="image/*" class="hidden" id="imageFile" type="file"/>
   <div class="toast" id="toast">
   </div>
   <script>
-   // Story data, navigation, passage editing, preview, and exports.
+   // Branchwriter editor logic: story data, navigation, passage editing, preview, and exports.
 const $ = (id) => document.getElementById(id);
 const uid = () => Math.random().toString(36).slice(2, 10);
 // A new project starts with one empty passage. The passage is deliberately
+// blank so the author can begin writing immediately.
 let story = {
   title: 'Untitled Story',
   start: 'opening',
@@ -1390,7 +1455,7 @@ function choiceDefaults(theme) {
   }
   )[theme]||choiceDefaults('light')
 }
-// resetChoice
+// resetChoice: also move the choice-box colours to match the theme (done when the user changes theme, not when loading a project)
 function themeApply(resetChoice) {
   let theme=$('themeSelect').value;
   document.body.dataset.theme=theme==='custom'?'custom':theme;
@@ -1420,7 +1485,8 @@ function buildCustomTheme() {
   }
   )
 }
-// Insert a new passage directly after the passage it arose from
+// Insert a new passage directly after the passage it arose from (and after any
+// passages already branching off that one), instead of at the end of the list.
 function isDescendantOf(p,ancestorId) {
   let seen=new Set(),cur=p;
   while(cur&&cur.origin&&!seen.has(cur.id)) {
@@ -1455,7 +1521,7 @@ function ensureTarget(name,afterId) {
   ,afterId);
   return id
 }
-// Passage list
+// ---- Passage list: drag to reorder (mouse, touch via the handle, Alt+Arrow keys) ----
 let dragState=null,suppressClick=false;
 function movePassage(id,beforeId) {
   const arr=story.passages,i=arr.findIndex(p=>p.id===id);
@@ -1553,7 +1619,7 @@ function renderPassageList(list) {
   }
   )
 }
-// Connection map and compact connections
+// ---- Connection map and compact connections: one layered layout, drawn as SVG with arrows ----
 function graphModel() {
   const byId=new Map(story.passages.map(p=>[p.id,p])),ids=story.passages.map(p=>p.id);
   const out=new Map(ids.map(i=>[i,[]])),inn=new Map(ids.map(i=>[i,[]])),edges=[],seen=new Set();
@@ -1717,11 +1783,12 @@ function renderEditor() {
   let p=current();
   $('editorHeading').textContent='Edit: '+p.title;
   $('blocks').innerHTML=p.blocks.map((b,i)=> {
-    let collapsed=!!collapsedBlocks[b.id];let head=`<div class="blockhead"><button title="Collapse or expand" data-collapse="${b.id}">${collapsed?'▸':'▾'}</button><strong>${b.type==='text'?'Paragraph':b.type==='choice'?'Inline choice':'Passage link'}</strong><span class="spacer"></span><button data-up="${b.id}" title="Move up">↑</button><button data-down="${b.id}" title="Move down">↓</button><button class="danger" data-remove="${b.id}">Remove</button></div>`;if(collapsed)return `<div class="block">${head}<div class="blockcontent small">${b.type==='text'?esc((b.html||'').replace(/<[^>]+>/g,'').slice(0,100)):b.type==='choice'?(b.options||[]).map(o=>esc(o.text)).join(' / '):'Linked passage: '+esc(passage(b.target)?.title||'Missing target')}</div></div>`;if(b.type==='text')return `<div class="block">${head}<div class="blockcontent"><div class="toolbar"><button data-cmd="bold" data-for="${b.id}">B</button><button data-cmd="italic" data-for="${b.id}"><i>I</i></button><button data-cmd="underline" data-for="${b.id}"><u>U</u></button></div><div class="editor" contenteditable="true" data-text="${b.id}">${b.html||''}</div></div></div>`;if(b.type==='choice') {
+    let collapsed=!!collapsedBlocks[b.id];let head=`<div class="blockhead"><button title="Collapse or expand" data-collapse="${b.id}">${collapsed?'▸':'▾'}</button><strong>${b.type==='text'?'Paragraph':b.type==='choice'?'Inline choice':b.type==='image'?'Image':'Passage link'}</strong><span class="spacer"></span><button data-up="${b.id}" title="Move up">↑</button><button data-down="${b.id}" title="Move down">↓</button><button class="danger" data-remove="${b.id}">Remove</button></div>`;if(collapsed)return `<div class="block">${head}<div class="blockcontent small">${b.type==='text'?esc((b.html||'').replace(/<[^>]+>/g,'').slice(0,100)):b.type==='choice'?(b.options||[]).map(o=>esc(o.text)).join(' / '):b.type==='image'?'Image'+(b.alt?': '+esc(b.alt):''):'Linked passage: '+esc(passage(b.target)?.title||'Missing target')}</div></div>`;if(b.type==='text')return `<div class="block">${head}<div class="blockcontent"><div class="toolbar"><button data-cmd="bold" data-for="${b.id}">B</button><button data-cmd="italic" data-for="${b.id}"><i>I</i></button><button data-cmd="underline" data-for="${b.id}"><u>U</u></button></div><div class="editor" contenteditable="true" data-text="${b.id}">${b.html||''}</div></div></div>`;if(b.type==='choice') {
       let st=individualStyles[b.id]|| {
       }
       ;return `<div class="block">${head}<div class="blockcontent">${b.options.map(o=>`<div class="option-row"><textarea data-opt-text="${b.id}" data-opt="${o.id}" rows="1" aria-label="Choice text">${esc(o.text)}</textarea><input type="text" data-opt-dest="${b.id}" data-opt="${o.id}" value="${esc(passage(o.target)?.title||'') }" placeholder="Destination passage name" aria-label="Destination passage name"><button class="danger" data-opt-remove="${b.id}" data-opt="${o.id}" title="Remove choice">×</button></div>`).join('')}<div class="small">Type a destination passage name. If it does not exist, a passage with that title will be created when you leave the field.</div><div class="add-row"><button data-add-option="${b.id}">＋ Add option</button></div>${$('globalChoiceStyle').checked?'':`<details><summary>Style this choice</summary><div class="detail-body"><div class="settings-grid"><div class="field"><label>Font</label><select data-ind-font="${b.id}"><option value="inherit">Same as reader</option><option value="Georgia, serif" ${st.font === 'Georgia, serif' ? 'selected' : ''}      >Georgia</option><option value="Arial, sans-serif" ${st.font === 'Arial, sans-serif' ? 'selected' : ''}      >Arial</option><option value="Times New Roman, serif" ${st.font === 'Times New Roman, serif' ? 'selected' : ''}      >Times New Roman</option><option value="Courier New, monospace" ${st.font === 'Courier New, monospace' ? 'selected' : ''}      >Courier New</option></select></div><div class="field"><label>Size</label><input type="number" min="10" max="40" data-ind-size="${b.id}" value="${st.size||18}"></div></div></div></details>`}</div></div>`
     }
+    if(b.type==='image')return imageBlockHtml(b,head);
     return `<div class="block">${head}<div class="blockcontent"><div class="field"><label>Passage destination</label><select data-jump-target="${b.id}">${passageOptions(b.target)}</select></div></div></div>`
   }
   ).join('');
@@ -1806,6 +1873,7 @@ function renderEditor() {
     ;renderReader()
   }
   )
+  ;wireImageBlocks()
 }
 function moveBlock(id,delta) {
   let p=current(),i=p.blocks.findIndex(b=>b.id===id),j=i+delta;
@@ -1835,7 +1903,8 @@ function addPassageHere() {
   const id=ensureTarget(title,source.id);
   const target=passage(id);
   if(!target)return;
-  // Put a passage link at the end of the current passage
+  // Put a passage link at the end of the current passage so the new passage
+  // is reachable from the point where it was created.
   source.blocks.push( {
     id:uid(),type:'jump',target:id
   }
@@ -1847,7 +1916,7 @@ function addPassageHere() {
   renderAll();
   toast('New passage added');
 }
-// Paragraph spacing
+// ---- Paragraph spacing / indent ----
 function getParaStyle() {
   const n=(id,d)=> {
     const v=parseFloat($(id).value);
@@ -1859,7 +1928,7 @@ function getParaStyle() {
   }
 }
 const cssLen=(n,u)=>(Math.round(n*1000)/1000)+u;
-// Keep choice text readable
+// ---- Keep choice text readable on its fill colour ----
 function parseColor(c) {
   c=String(c||'').trim();
   let m;
@@ -1971,10 +2040,16 @@ function renderReader() {
         }
         if(alts.childElementCount)root.appendChild(alts);
 
+        // A choice can now act as a branch point inside a linear passage.
+        // Render the selected branch here, then continue through the remaining
+        // blocks in the current passage so paragraphs added after the choice
+        // remain part of the main story flow.
         if(opt.target && opt.target!==p.id) {
           draw(opt.target,depth+1);
         }
         continue;
+      } else if(b.type==='image') {
+        if(b.src)root.appendChild(makeFigure(b))
       } else if(b.type==='jump') {
         draw(b.target,depth+1);
         return
@@ -1982,6 +2057,128 @@ function renderReader() {
     }
   }
   draw(story.start)
+}
+// ---- Image blocks ----
+let pendingImageBlock=null;
+const figMargin=al=>al==='left'?'1.2em auto 1.2em 0':al==='right'?'1.2em 0 1.2em auto':'1.2em auto';
+function stageStyle(b) {
+  const al=b.align||'center',w=Math.min(100,Math.max(5,Number(b.size)||100));
+  return `display:block;height:auto;width:${w}%;max-width:${b.w?b.w+'px':'100%'};margin:${al==='left'?'0 auto 0 0':al==='right'?'0 0 0 auto':'0 auto'}`
+}
+function imageBlockHtml(b,head) {
+  const al=b.align||'center',sz=Math.min(100,Math.max(5,Number(b.size)||100));
+  return `<div class="block">${head}<div class="blockcontent">${b.src?`<div class="img-stage"><img data-img-thumb="${b.id}" src="${b.src}" alt="" style="${stageStyle(b)}"></div>`:'<div class="small">No image chosen yet.</div>'}<div class="add-row" style="margin-top:0"><button data-img-pick="${b.id}">${b.src?'Replace image…':'Choose image…'}</button></div><div class="settings-grid"><div class="field"><label>Alignment</label><select data-img-align="${b.id}"><option value="left" ${al==='left'?'selected':''}>Left</option><option value="center" ${al==='center'?'selected':''}>Centered</option><option value="right" ${al==='right'?'selected':''}>Right</option></select></div><div class="field"><label>Size (% of column)</label><div class="unit-row"><input type="range" min="5" max="100" step="5" value="${sz}" data-img-size="${b.id}" aria-label="Image size"><input type="number" min="5" max="100" step="1" value="${sz}" data-img-size="${b.id}" aria-label="Image size percent"></div></div></div><div class="field"><label>Alt text (describes the image for screen readers)</label><input type="text" data-img-alt="${b.id}" value="${esc(b.alt||'')}"></div><div class="field"><label>Caption (optional)</label><input type="text" data-img-caption="${b.id}" value="${esc(b.caption||'')}"></div></div></div>`
+}
+function wireImageBlocks() {
+  const B=id=>current().blocks.find(x=>x.id===id),q=(a,fn)=>$('blocks').querySelectorAll('['+a+']').forEach(fn);
+  const refresh=id=> {
+    const b=B(id),im=$('blocks').querySelector('[data-img-thumb="'+id+'"]');
+    if(b&&im)im.style.cssText=stageStyle(b)
+  }
+  ;
+  q('data-img-pick',el=>el.onclick=()=> {
+    pendingImageBlock=el.dataset.imgPick;$('imageFile').click()
+  }
+  );
+  q('data-img-align',el=>el.onchange=()=> {
+    const b=B(el.dataset.imgAlign);
+    if(b) {
+      b.align=el.value;refresh(b.id);renderReader()
+    }
+  }
+  );
+  q('data-img-size',el=>el.oninput=()=> {
+    const b=B(el.dataset.imgSize);
+    if(!b)return;
+    const v=Math.min(100,Math.max(5,Number(el.value)||100));
+    b.size=v;
+    $('blocks').querySelectorAll('[data-img-size="'+b.id+'"]').forEach(o=> {
+      if(o!==el)o.value=v
+    }
+    );
+    refresh(b.id);renderReader()
+  }
+  );
+  q('data-img-alt',el=>el.oninput=()=> {
+    const b=B(el.dataset.imgAlt);
+    if(b) {
+      b.alt=el.value;renderReader()
+    }
+  }
+  );
+  q('data-img-caption',el=>el.oninput=()=> {
+    const b=B(el.dataset.imgCaption);
+    if(b) {
+      b.caption=el.value;renderReader()
+    }
+  }
+  )
+}
+// Large photos are scaled down so project and export files stay a sensible size.
+function processImageFile(file,cb) {
+  if(!/^image\//.test(file.type)) {
+    toast('Please choose an image file');return
+  }
+  const fr=new FileReader();
+  fr.onerror=()=>toast('That image could not be read');
+  fr.onload=()=> {
+    const url=fr.result,img=new Image();
+    img.onerror=()=>toast('That image could not be opened');
+    img.onload=()=> {
+      const w=img.naturalWidth,h=img.naturalHeight,MAX=1600;
+      if(w>MAX&&!/gif|svg/.test(file.type)) {
+        const c=document.createElement('canvas');
+        c.width=MAX;c.height=Math.round(h*MAX/w);
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        const t=file.type==='image/png'?'image/png':file.type==='image/webp'?'image/webp':'image/jpeg';
+        cb(c.toDataURL(t,.88),c.width,c.height)
+      } else cb(url,w||undefined,h||undefined);
+      if(file.size>4e6)toast('Large image: your project and export files will be bigger')
+    }
+    ;
+    img.src=url
+  }
+  ;
+  fr.readAsDataURL(file)
+}
+$('addImageBtn').onclick=()=> {
+  pendingImageBlock=null;$('imageFile').click()
+}
+;
+$('imageFile').onchange=()=> {
+  const f=$('imageFile').files[0];
+  $('imageFile').value='';
+  if(!f)return;
+  const target=pendingImageBlock;
+  pendingImageBlock=null;
+  processImageFile(f,(url,w,h)=> {
+    const b=target?current().blocks.find(x=>x.id===target):null;
+    if(b) {
+      b.src=url;b.w=w;b.h=h
+    } else current().blocks.push( {
+      id:uid(),type:'image',src:url,w,h,alt:'',caption:'',align:'center',size:100
+    }
+    );
+    renderAll()
+  }
+  )
+}
+;
+function makeFigure(b) {
+  const fig=document.createElement('figure'),al=b.align||'center',w=Math.min(100,Math.max(5,Number(b.size)||100));
+  fig.className='story-img';
+  fig.style.width=w+'%';
+  if(b.w)fig.style.maxWidth=b.w+'px';
+  fig.style.margin=figMargin(al);
+  const im=document.createElement('img');
+  im.src=b.src;im.alt=b.alt||'';
+  if(b.w&&b.h)im.style.aspectRatio=b.w+' / '+b.h;
+  fig.appendChild(im);
+  if(b.caption) {
+    const c=document.createElement('figcaption');
+    c.textContent=b.caption;fig.appendChild(c)
+  }
+  return fig
 }
 function renderAll() {
   renderPassages();
@@ -2219,9 +2416,9 @@ $('loadProject').onchange=async e=> {
   e.target.value=''
 }
 ;
-//Standalone export
+// ---- Standalone export: options dialog with live preview ----
 const EXPORT_DEFAULTS= {
-  theme:'editor',widthValue:780,widthUnit:'px',padSide:22,padTop:45,padBottom:60,align:'left',hyphens:false,font:'',size:'',line:'',space:'',spaceUnit:'em',indent:'',indentUnit:'em',showTitle:true,titleAlign:'left',titleScale:1.6
+  theme:'editor',widthValue:780,widthUnit:'px',padSide:22,padTop:45,padBottom:60,align:'left',hyphens:false,font:'',size:'',line:'',space:'',spaceUnit:'em',indent:'',indentUnit:'em',showTitle:true,titleAlign:'left',titleScale:1.6,noteText:'',noteFill:'#fff7d6',noteBorder:'#c9a227',bookmarks:true
 }
 ;
 let exportOpts= {
@@ -2249,27 +2446,44 @@ function exportPalette(theme) {
     bg:'#ffffff',ink:'#222222',muted:'#707782',line:'#d9dde3'
   }
 }
-// serialised with toString, so it must not use anything from the editor.
+// Runs inside the exported page (it is serialised with toString), so it must not use anything from the editor.
 function storyRuntime(DATA,CFG) {
-  const chosen= {
+  let chosen= {
+  }
+  ,dirty=false,state= {
+    bookmarks:[],resume:null,noteClosed:false
   }
   ;
+  try {
+    const sd=document.getElementById('bmdata');
+    if(sd)state=Object.assign(state,JSON.parse(sd.textContent||'{}'))
+  } catch(e) {
+  }
+  if(!Array.isArray(state.bookmarks))state.bookmarks=[];
   const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>( {
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }
   [c]));
   const find=id=>DATA.passages.find(p=>p.id===id);
   const root=document.getElementById('story'),titleEl=document.getElementById('title');
+  const el=(tag,cls,text)=> {
+    const e=document.createElement(tag);
+    if(cls)e.className=cls;
+    if(text!=null)e.textContent=text;
+    return e
+  }
+  ;
   if(titleEl)titleEl.textContent=DATA.title||'Untitled Story';
+  const tag=(node,b,pass)=> {
+    node.dataset.b=b.id;node.dataset.pt=pass.title;return node
+  }
+  ;
   function render() {
     root.innerHTML='';
     const seen=new Set();
     function draw(id,d) {
       if(d>60||seen.has(id)) {
-        const n=document.createElement('p');
-        n.className='note';
-        n.textContent='[Story path stopped: circular passage reference]';
-        root.appendChild(n);
+        root.appendChild(el('p','note-end','[Story path stopped: circular passage reference]'));
         return
       }
       const pass=find(id);
@@ -2277,10 +2491,21 @@ function storyRuntime(DATA,CFG) {
       seen.add(id);
       for(const b of pass.blocks) {
         if(b.type==='text') {
-          const p=document.createElement('p');
-          p.className='para';
+          const p=el('p','para');
           p.innerHTML=b.html||'';
-          root.appendChild(p)
+          root.appendChild(tag(p,b,pass))
+        } else if(b.type==='image') {
+          if(!b.src)continue;
+          const fig=el('figure','story-img'),al=b.align||'center',w=Math.min(100,Math.max(5,Number(b.size)||100));
+          fig.style.width=w+'%';
+          if(b.w)fig.style.maxWidth=b.w+'px';
+          fig.style.margin=al==='left'?'1.2em auto 1.2em 0':al==='right'?'1.2em 0 1.2em auto':'1.2em auto';
+          const im=document.createElement('img');
+          im.src=b.src;im.alt=b.alt||'';
+          if(b.w&&b.h)im.style.aspectRatio=b.w+' / '+b.h;
+          fig.appendChild(im);
+          if(b.caption)fig.appendChild(el('figcaption',null,b.caption));
+          root.appendChild(tag(fig,b,pass))
         } else if(b.type==='choice') {
           const opts=b.options||[],opt=opts.find(o=>o.id===chosen[b.id])||opts[0];
           if(!opt)continue;
@@ -2293,8 +2518,7 @@ function storyRuntime(DATA,CFG) {
           const fam=st.font&&st.font!=='inherit'?st.font:(CFG.globalChoice&&CFG.choiceFont!=='inherit'?CFG.choiceFont:CFG.font);
           const base=CFG.globalChoice?CFG.choiceSize:(Number(st.size)||CFG.size/CFG.scale)*CFG.scale;
           const alt=CFG.globalChoice?CFG.altSize:base*.84;
-          const picked=document.createElement('button');
-          picked.className='picked';
+          const picked=el('button','picked');
           picked.style.fontFamily=fam;
           picked.style.fontSize=base+'px';
           picked.innerHTML=opt.html||esc(opt.text);
@@ -2302,12 +2526,10 @@ function storyRuntime(DATA,CFG) {
             chosen[b.id]=opt.id;render()
           }
           ;
-          root.appendChild(picked);
-          const alts=document.createElement('div');
-          alts.className='alternatives';
+          root.appendChild(tag(picked,b,pass));
+          const alts=el('div','alternatives');
           opts.filter(o=>o.id!==opt.id).forEach(o=> {
-            const btn=document.createElement('button');
-            btn.className='alt';
+            const btn=el('button','alt');
             btn.style.fontFamily=fam;
             btn.style.fontSize=alt+'px';
             btn.innerHTML=o.html||esc(o.text);
@@ -2326,9 +2548,209 @@ function storyRuntime(DATA,CFG) {
         }
       }
     }
-    draw(DATA.start,0)
+    draw(DATA.start,0);
+    markBookmarks()
   }
-  render()
+  // ---- Note box ----
+  function buildNote() {
+    const box=document.getElementById('note');
+    if(!box)return;
+    box.innerHTML='';
+    if(!CFG.note||state.noteClosed) {
+      box.hidden=true;return
+    }
+    const x=el('button','note-close','×');
+    x.type='button';
+    x.title='Close note';
+    x.setAttribute('aria-label','Close note');
+    x.onclick=()=> {
+      state.noteClosed=true;box.hidden=true
+    }
+    ;
+    box.append(x,el('div','note-body',CFG.note));
+    box.hidden=false
+  }
+  // ---- Bookmarks ----
+  const findBlock=id=>[...root.querySelectorAll('[data-b]')].find(n=>n.dataset.b===id);
+  function topBlock() {
+    const all=[...root.querySelectorAll('[data-b]')];
+    return all.find(n=>n.getBoundingClientRect().bottom>40)||all[all.length-1]
+  }
+  function markBookmarks() {
+    root.querySelectorAll('[data-b]').forEach(n=>n.classList.toggle('bookmarked',state.bookmarks.some(b=>b.b===n.dataset.b)))
+  }
+  let nav=null,panel=null,listEl=null,toastEl=null,toastTimer=null;
+  function say(msg) {
+    if(!toastEl)return;
+    toastEl.textContent=msg;toastEl.hidden=false;
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>toastEl.hidden=true,3200)
+  }
+  function closeMenu() {
+    if(!panel)return;
+    panel.hidden=true;
+    nav.querySelector('.bm-toggle').setAttribute('aria-expanded','false')
+  }
+  function goTo(bm) {
+    chosen=Object.assign( {
+    }
+    ,bm.chosen|| {
+    }
+    );
+    render();
+    const n=findBlock(bm.b);
+    if(n) {
+      n.scrollIntoView( {
+        block:'start'
+      }
+      );
+      n.classList.add('flash');
+      setTimeout(()=>n.classList.remove('flash'),1700)
+    } else say('That spot is no longer in the story.');
+    closeMenu()
+  }
+  function addBookmark() {
+    const n=topBlock();
+    if(!n)return;
+    const snip=(n.textContent||'').trim().replace(/\s+/g,' ');
+    const name=(n.dataset.pt||'Story')+(snip?' — '+snip.slice(0,40)+(snip.length>40?'…':''):' (image)');
+    state.bookmarks.push( {
+      id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,b:n.dataset.b,chosen:Object.assign( {
+      }
+      ,chosen),t:Date.now()
+    }
+    );
+    dirty=true;renderList();markBookmarks();
+    say('Bookmark added. Use “Save my copy” to keep it.')
+  }
+  function renderList() {
+    listEl.innerHTML='';
+    if(!state.bookmarks.length) {
+      listEl.appendChild(el('li','bm-empty','No bookmarks yet.'));return
+    }
+    state.bookmarks.forEach(bm=> {
+      const li=el('li','bm-item'),go=el('button','bm-go',bm.name),ren=el('button','bm-mini','✎'),del=el('button','bm-mini','×');
+      go.type=ren.type=del.type='button';
+      go.title=bm.name;
+      ren.title='Rename';ren.setAttribute('aria-label','Rename bookmark');
+      del.title='Delete';del.setAttribute('aria-label','Delete bookmark');
+      go.onclick=()=>goTo(bm);
+      ren.onclick=()=> {
+        const v=prompt('Name this bookmark',bm.name);
+        if(v!==null&&v.trim()) {
+          bm.name=v.trim();dirty=true;renderList()
+        }
+      }
+      ;
+      del.onclick=()=> {
+        state.bookmarks=state.bookmarks.filter(x=>x!==bm);dirty=true;renderList();markBookmarks()
+      }
+      ;
+      li.append(go,ren,del);
+      listEl.appendChild(li)
+    }
+    )
+  }
+  function saveCopy() {
+    const top=topBlock();
+    const snap= {
+      bookmarks:state.bookmarks,resume: {
+        chosen:Object.assign( {
+        }
+        ,chosen),b:top?top.dataset.b:null
+      }
+      ,noteClosed:state.noteClosed
+    }
+    ;
+    const clone=document.documentElement.cloneNode(true);
+    ['story','note','bm','title'].forEach(id=> {
+      const e=clone.querySelector('#'+id);
+      if(e)e.innerHTML=''
+    }
+    );
+    const n=clone.querySelector('#note');
+    if(n)n.hidden=true;
+    const d=clone.querySelector('#bmdata');
+    if(d)d.textContent=JSON.stringify(snap).replace(/</g,'\\u003c');
+    const blob=new Blob(['<!doctype html>\n'+clone.outerHTML], {
+      type:'text/html'
+    }
+    );
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=(DATA.title||'story').replace(/[^a-z0-9-_]+/gi,'_')+'_bookmarked.html';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    dirty=false;
+    say('Your copy was downloaded.')
+  }
+  function buildMenu() {
+    nav=document.getElementById('bm');
+    if(!nav||!CFG.bookmarks)return;
+    nav.innerHTML='';
+    const toggle=el('button','bm-toggle');
+    toggle.type='button';
+    toggle.title='Bookmarks';
+    toggle.setAttribute('aria-label','Bookmarks menu');
+    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-controls','bm-panel');
+    toggle.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+    panel=el('div','bm-panel');
+    panel.id='bm-panel';
+    panel.hidden=true;
+    toggle.onclick=()=> {
+      panel.hidden=!panel.hidden;
+      toggle.setAttribute('aria-expanded',String(!panel.hidden))
+    }
+    ;
+    const add=el('button','bm-btn','＋ Bookmark this spot'),save=el('button','bm-btn','Save my copy (.html)'),top=el('button','bm-btn','Back to the beginning');
+    add.type=save.type=top.type='button';
+    add.onclick=addBookmark;
+    save.onclick=saveCopy;
+    top.onclick=()=> {
+      window.scrollTo(0,0);closeMenu()
+    }
+    ;
+    listEl=el('ul','bm-list');
+    panel.append(el('div','bm-head','Bookmarks'),add,listEl,save,el('div','bm-help','Saving downloads a new copy of this story that remembers your bookmarks and where you are.'),top);
+    toastEl=el('div','bm-toast');
+    toastEl.hidden=true;
+    toastEl.setAttribute('role','status');
+    nav.append(toggle,panel,toastEl);
+    renderList();
+    document.addEventListener('click',e=> {
+      if(!panel.hidden&&!nav.contains(e.target))closeMenu()
+    }
+    );
+    document.addEventListener('keydown',e=> {
+      if(e.key==='Escape'&&!panel.hidden) {
+        closeMenu();toggle.focus()
+      }
+    }
+    );
+    window.addEventListener('beforeunload',e=> {
+      if(dirty) {
+        e.preventDefault();e.returnValue=''
+      }
+    }
+    )
+  }
+  buildNote();
+  buildMenu();
+  if(CFG.bookmarks&&state.resume&&state.resume.chosen)chosen=Object.assign( {
+  }
+  ,state.resume.chosen);
+  render();
+  if(CFG.bookmarks&&state.resume&&state.resume.b) {
+    const n=findBlock(state.resume.b);
+    if(n&&n!==root.querySelector('[data-b]')) {
+      n.scrollIntoView( {
+        block:'start'
+      }
+      );
+      say('Opened where you saved your copy.')
+    }
+  }
 }
 function buildExportHtml(o) {
   o= {
@@ -2357,13 +2779,23 @@ function buildExportHtml(o) {
   `.picked{display:inline-block;max-width:100%;border:1.5px solid ${cc.border};background:${cc.fill};color:${pickedInk};border-radius:5px;padding:2px 7px;font:inherit;line-height:1.55;text-align:left;text-indent:0;cursor:pointer}`+
   `.alternatives{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin:3px 0 15px 14px;padding-left:9px;border-left:1px solid ${pal.line}}`+
   `.alt{max-width:95%;border:1px solid ${cc.altBorder};border-radius:5px;background:${cc.altFill};color:${cc.altInk};padding:3px 8px;cursor:pointer;text-align:left}.alt:hover{filter:brightness(.96)}`+
-  `@media(max-width:600px){.book{padding:${Math.min(top,24)}px ${Math.min(side,18)}px ${Math.min(bottom,40)}px}}`;
+  `@media(max-width:600px){.book{padding:${o.bookmarks?Math.max(Math.min(top,24),54):Math.min(top,24)}px ${Math.min(side,18)}px ${Math.min(bottom,40)}px}}`;
+
+  const noteInk=readableOn(o.noteFill||'#fff7d6',pal.ink);
+  const noteCss=`.note{position:relative;box-sizing:border-box;margin:0 0 1.6em;padding:12px 40px 12px 16px;border:2px dashed ${o.noteBorder||'#c9a227'};border-radius:8px;background:${o.noteFill||'#fff7d6'};color:${noteInk};font-size:.92em;line-height:1.55;text-align:left;text-indent:0;white-space:pre-wrap;hyphens:none}.note[hidden]{display:none}.note-close{position:absolute;top:5px;right:7px;border:0;background:transparent;color:inherit;font:inherit;font-size:22px;line-height:1;padding:2px 7px;cursor:pointer;opacity:.7}.note-close:hover{opacity:1}`+
+  `.story-img{box-sizing:border-box;text-indent:0}.story-img img{display:block;width:100%;height:auto}.story-img figcaption{margin-top:.5em;font-size:.85em;line-height:1.4;text-align:center;color:${pal.muted}}`;
+  const bmCss=o.bookmarks?`#bm{position:fixed;top:10px;left:10px;z-index:20;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;text-indent:0;text-align:left;hyphens:none}.bm-toggle{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border:1px solid ${pal.line};border-radius:9px;background:${pal.bg};color:${pal.ink};cursor:pointer;opacity:.9}.bm-toggle:hover,.bm-toggle[aria-expanded=true]{border-color:${pal.muted};opacity:1}`+
+  `.bm-panel{margin-top:6px;width:260px;max-width:calc(100vw - 20px);max-height:calc(100vh - 70px);overflow:auto;box-sizing:border-box;padding:10px;border:1px solid ${pal.line};border-radius:10px;background:${pal.bg};color:${pal.ink};box-shadow:0 6px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:8px}.bm-panel[hidden]{display:none}.bm-head{font-weight:700;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:${pal.muted}}`+
+  `.bm-btn{width:100%;padding:7px 10px;border:1px solid ${pal.line};border-radius:7px;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}.bm-btn:hover{border-color:${pal.muted}}.bm-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.bm-item{display:flex;align-items:stretch;gap:2px}`+
+  `.bm-go{flex:1;min-width:0;padding:6px 8px;border:1px solid ${pal.line};border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bm-mini{width:28px;border:0;background:transparent;color:${pal.muted};cursor:pointer;font-size:15px}.bm-mini:hover{color:${pal.ink}}.bm-empty,.bm-help{font-size:12px;color:${pal.muted}}`+
+  `.bm-toast{margin-top:6px;padding:6px 10px;border-radius:7px;background:${pal.ink};color:${pal.bg};font-size:13px;width:max-content;max-width:260px}.bm-toast[hidden]{display:none}[data-b]{scroll-margin-top:60px}.bookmarked{position:relative}.bookmarked::before{content:"";position:absolute;left:-15px;top:.15em;width:8px;height:16px;background:#c0392b;clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%)}`+
+  `.flash{animation:bmflash 1.6s ease-out}@keyframes bmflash{from{background:rgba(255,200,0,.35)}to{background:transparent}}@media print{#bm{display:none}}`:'';
   const cfg= {
-    font,size,scale,globalChoice:st.globalChoice,choiceFont:st.choiceFont,choiceSize:(Number(st.choiceSize)||18)*scale,altSize:(Number(st.altSize)||15)*scale,individual:individualStyles
+    font,size,scale,globalChoice:st.globalChoice,choiceFont:st.choiceFont,choiceSize:(Number(st.choiceSize)||18)*scale,altSize:(Number(st.altSize)||15)*scale,individual:individualStyles,bookmarks:!!o.bookmarks,note:String(o.noteText||'').trim()
   }
   ;
   const safe=v=>JSON.stringify(v).replace(/</g,'\\u003c');
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>\n<style>${css}</style></head><body><div class="book">${o.showTitle?'<h1 class="title" id="title"></h1>':''}<main id="story"></main></div><script>(${storyRuntime.toString()})(${safe(story)},${safe(cfg)});<\/script></body></html>`
+  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>\n<style>${css}${noteCss}${bmCss}</style></head><body><div class="book">${o.showTitle?'<h1 class="title" id="title"></h1>':''}<aside class="note" id="note" role="note" hidden></aside><main id="story"></main></div>${o.bookmarks?'<nav id="bm" aria-label="Bookmarks"></nav>':''}<script id="bmdata" type="application/json">{}<\/script><script>(${storyRuntime.toString()})(${safe(story)},${safe(cfg)});<\/script></body></html>`
 }
 const expEl=k=>document.querySelector(`#exportControls [data-exp="${k}"]`);
 function readExportFields() {
@@ -2393,7 +2825,7 @@ function refreshExportPreview() {
     f.srcdoc=buildExportHtml(exportOpts);
     $('exportCaption').textContent='Live preview — shown in a '+Math.round(f.clientWidth)+'px-wide window. A wider column than that will simply fill the window.'
   }
-  ,120)
+  ,250)
 }
 function openExportDialog() {
   expEl('font').innerHTML='<option value="">Same as editor</option>'+$('readerFont').innerHTML;
@@ -2441,7 +2873,7 @@ $('exportGo').onclick=()=> {
 ;
 $('exportBtn').onclick=openExportDialog;
 function exportRawText() {
-  // Export plain-text
+  // Export every passage, including all branches, as a readable plain-text plan.
   const lines = [story.title || 'Untitled Story', '='.repeat((story.title || 'Untitled Story').length), ''];
   for (const p of story.passages) {
     lines.push(`# ${p.title}${p.id === story.start ? ' (START)' : ''}`, '');
@@ -2458,6 +2890,8 @@ function exportRawText() {
         lines.push('Choices:');
         for (const o of b.options) lines.push(`  - ${o.text} → ${passage(o.target)?.title || o.target}`);
         lines.push('');
+      }  else if (b.type === 'image') {
+        lines.push(`[Image${b.alt ? ': ' + b.alt : ''}${b.caption ? ' | Caption: ' + b.caption : ''}]`, '');
       }  else if (b.type === 'jump') {
         lines.push(`Passage link: ${passage(b.target)?.title || b.target}`, '');
       }
